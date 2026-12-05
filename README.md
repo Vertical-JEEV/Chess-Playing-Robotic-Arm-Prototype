@@ -123,7 +123,7 @@ The movement-detection prototype compares two camera frames:
 
 The idea was to identify which chess squares changed after a player moved a piece. The detected square information could then contribute to updating the digital chess position.
 
-**This was an unfinished prototype.** Though the implementation returns the UCI positions of the 2 sqaures that have changed. It is not as robust as the chessboard detection pipeline due to lighting changes, shadows, and the appearance of chess pieces can all affect the difference image. More work would be needed to robustly identify chess piece movement.
+**This was an unfinished prototype.** Though the implementation returns the UCI positions of the 2 squares that have changed. It is not as robust as the chessboard detection pipeline due to lighting changes, shadows, and the appearance of chess pieces can all affect the difference image. More work would be needed to robustly identify chess piece movement.
 
 ## Camera calibration
 
