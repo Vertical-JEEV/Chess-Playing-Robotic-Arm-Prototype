@@ -1,304 +1,244 @@
-# Chess-Playing-Robotic-Arm-Prototype
+# Chess-Playing Robotic Arm Prototype
 
-**A-level Computer Science project (OCR H446)**  
-**Author:** Sanjeev Giritharan
+**Magnus Autonomous Prime — A-level Computer Science NEA (OCR H446)**  
+**Author:** Sanjeev Giritharan · **NEA result:** 58/70 (83%)  
+**Development:** 2023–2024 · **Status:** Prototype; development paused
 
-This repo is a computer-vision and robotics project that allows a computer to play chess on a physical chessboard using an Arduino-controlled robotic arm.
+I developed this project to explore how computer vision, mathematics and embedded hardware could be combined to play chess on a physical board using an Arduino-controlled robotic arm. It began as my A-level Computer Science project and continued beyond the original submission as I explored camera calibration and inverse kinematics further.
 
-## Repository history and continuation
+The project produced a physically tested robotic-arm communication subsystem and a computer-vision pipeline for detecting the 81 intersections of a chessboard and mapping its 64 squares to image coordinates. The complete autonomous chess-playing system was not achieved.
 
-This project has two related repositories:
+<p align="center">
+  <img src="assets/robotic_arm_demo.gif" width="350" alt="Physical Braccio robotic arm moving between joint configurations during hardware testing">
+</p>
+<p align="center"><em>Original hardware testing footage: movement between commanded joint configurations.</em></p>
 
-- **Magnus Autonomous Prime** - the [original codebase submitted for my A-level project.](https://github.com/Vertical-JEEV/MAGNUS-AUTONOMOUS-PRIME) It is kept as a historical record of the submitted work.
-- **Chess Playing Robotic Arm (Prototype)** - the repository where I continued working after submission.
+## Engineering highlights
 
-This repository is the continuation of my A-level project after I had submitted it. I had access to the Braccio arm for only a limited period after submission. Once I had to return it, I no longer had the hardware needed to test and continue the full physical chess-playing system. As a result, development of the complete robotic system paused. I would like to revisit the project in the future, particularly the unfinished computer-vision work, when I have access to suitable hardware.
+- **Embedded hardware control:** Developed Python-to-Arduino serial communication and Arduino C++ firmware to control the six servos of a Braccio robotic arm. The original test log contains 24 distinct joint-angle configurations recorded as successful.
+- **Computer vision and geometry:** Implemented chessboard localisation, perspective correction, Shi–Tomasi corner detection, sub-pixel refinement and inverse perspective mapping to associate 81 detected intersections with 64 labelled chess squares.
+- **Iterative algorithm development:** Investigated Canny edge detection, Hough line transforms, DBSCAN and K-means clustering before adopting a corner-based approach. Later experiments included YOLOv5, CSRT tracking and frame differencing.
+- **Calibration and inverse kinematics:** Investigated intrinsic and extrinsic camera parameters, reprojection error, analytical inverse kinematics and numerical inverse kinematics using PyBullet and a Braccio URDF model.
+- **Supporting software:** Developed a Stockfish integration, SQLite database classes and a Kivy interface for game setup, calibration and digital chessboard rendering.
 
-## Project Goals
+The original NEA was accompanied by a 197-page report documenting requirements, design decisions, implementation, iterative testing and evaluation. The photographs, screenshots and GIF in this README are drawn from that report and my original development recordings.
 
-The project explored how to combine computer vision, chess software, robotics, and database functionality to create a system capable of playing chess on a physical chessboard.
+## System architecture
 
-The main objectives were:
+The software was designed as separate modules so that individual subsystems could be developed and tested independently. The diagram below represents the intended end-to-end workflow, not a fully integrated implementation.
 
-- **Chessboard Detection and Grid Mapping:** Use computer vision to detect the chessboard and map it onto an 8×8 grid. Each square was associated with four corner pixel coordinates, defining its individual bounding box for subsequent image processing.
-- **Chess-Piece Movement Detection:** Use image differencing between consecutive frames, examining the bounding boxes of individual chess squares to identify changes in their visual contents and help determine which squares were affected by a move.
-- **Chess-Engine Integration:** Generate chess moves using a chess engine and maintain the current state of the game.
-- **Robotic-Arm Control:** Use an Arduino-controlled robotic arm to pick up and place the appropriate chess pieces on the physical board.
-- **Graphical User Interface:** Develop a graphical interface for interacting with the chess game and its associated functionality.
-- **Database Functionality:** Save and load game information, as well as store chessboard dimensions and chess-piece height measurements required for robotic-arm positioning.
+```mermaid
+flowchart TD
+    A[Arm-mounted webcam] --> B[Chessboard recognition]
+    B --> C[81 intersections and 64-square mapping]
+    C --> D[Physical move detection]
+    D --> E[Digital chess state and Stockfish]
+    E --> F[Target board position]
+    B --> G[Camera calibration]
+    G --> H[Physical coordinate conversion]
+    F --> H
+    H --> I[Inverse kinematics]
+    I --> J[Python serial communication]
+    J --> K[Arduino firmware]
+    K --> L[Braccio servo movement]
+    M[Kivy interface] --- E
+    N[SQLite storage] --- M
+```
 
-Some parts of this workflow were more complete than others. In particular, the chessboard detection and grid mapping received substantially more development time than the later piece-movement detection.
+The main integration challenge was converting a physical move observed by the camera into a digital chess move, then translating the engine's response into accurate physical arm movement.
+
+## Embedded hardware and serial communication
+
+### Hardware setup
+
+The physical platform consisted of an Arduino Uno Rev3, a TinkerKit Braccio robotic arm and a USB webcam. I mounted the webcam directly onto the arm using double-sided tape and added a USB extension cable to allow the camera to move with the arm. I then repeated hardware movement tests to check that the camera installation did not obstruct movement.
+
+<p align="center">
+  <img src="assets/camera_mount.jpg" width="250" alt="USB webcam physically mounted on the orange Braccio robotic arm">
+</p>
+<p align="center"><em>Original webcam installation on the Braccio arm.</em></p>
+
+### Python-to-Arduino communication
+
+The original implementation used PySerial to locate an Arduino Uno by its serial-port device description, establish a connection at 9,600 baud and transmit comma-separated joint-angle commands.
+
+On the Arduino, the [firmware](Hardware_module/move_robotic_arm/move_robotic_arm.ino) reads serial input, separates the angle values using `strtok()` and converts them using `atoi()`. These values are passed to the Braccio library's `ServoMovement()` function to control the base, shoulder, elbow, vertical wrist, rotating wrist and gripper.
+
+I tested automatic port detection by changing the Arduino's assigned COM port. During development I also introduced a delay after opening the serial connection to address problems with the Arduino receiving the initial command.
+
+### Physical testing
+
+I wrote a test script that generated joint-angle combinations within selected servo ranges, transmitted them to the Arduino and recorded whether the arm moved correctly based on manual observation.
+
+The [original test script](https://github.com/Vertical-JEEV/Chess-Playing-Robotic-Arm-Prototype/blob/9c40de234a4a/Hardware_Subsystem/testing/test_module.py) and [successful joint-angle records](https://github.com/Vertical-JEEV/Chess-Playing-Robotic-Arm-Prototype/blob/9c40de234a4a/Hardware_Subsystem/testing/successful_joint_angles.txt) are preserved in the initial November 2023 commit. The success log contains 24 distinct configurations; these were manual movement tests, not measurements of positioning accuracy or evidence of autonomous chess gameplay.
+
+The original serial communication subsystem was physically tested. In the later continuation code, serial transmission is commented out while inverse-kinematics calculations are being explored.
+
+## Computer vision and chessboard mapping
+
+### Early approach: Canny, Hough and clustering
+
+My initial design attempted to detect the chessboard's horizontal and vertical grid lines using Canny edge detection and the Hough line transform. The intention was to identify nine lines in each direction and calculate their intersections using the polar line equation and linear algebra.
+
+In practice, edge detection produced many unwanted lines from the chess pieces, board markings and background. I experimented with threshold parameters and clustering using scikit-learn:
+
+- **DBSCAN** removed some lines that were needed for the grid.
+- **K-means** grouped the lines more consistently but did not align them accurately enough with the square boundaries.
+
+![Early Hough line detection alongside thresholded input](assets/canny_hough_experiment.png)
+
+*Early line-detection experiment. The detected lines did not consistently correspond to the chessboard grid.*
+
+I therefore moved away from detecting the internal grid through lines and instead focused on locating the board's outer boundary, correcting its perspective and detecting individual corners.
+
+### Chessboard localisation and perspective correction
+
+The resulting pipeline, implemented in [`corner_detection.py`](Image_processing_module/corner_detection.py), uses OpenCV and NumPy to:
+
+1. Convert the camera image to greyscale and apply Gaussian blur.
+2. Apply Otsu thresholding to produce a binary image.
+3. Find external contours and select the largest contour as the candidate chessboard.
+4. Approximate the contour to obtain four outer corners and order them consistently.
+5. Compute a perspective transformation matrix using `cv2.getPerspectiveTransform()` and warp the board using `cv2.warpPerspective()`.
+6. Calculate the reverse transformation for mapping detected points back into the original camera image.
+
+![Otsu thresholding, contour localisation and perspective correction](assets/chessboard_processing.png)
+
+*Original development outputs showing the progression from a binary image to a localised and rectified chessboard.*
+
+### Detecting 81 intersections
+
+After obtaining a top-down representation of the board, I used the Shi–Tomasi algorithm (`cv2.goodFeaturesToTrack()`) to detect the 81 intersections of the 8×8 grid. I applied `cv2.cornerSubPix()` to refine corner locations and sorted the points into nine rows of nine intersections.
+
+Using the inverse perspective transformation and homogeneous coordinates, I mapped the detected points back onto the original angled camera image.
+
+![Detected corners on the rectified board and mapped back into the original camera image](assets/inverse_perspective_transform.png)
+
+*Detected intersections before and after the inverse perspective transformation.*
+
+Chess pieces could obstruct intersections or be incorrectly detected as corners. To address this in the prototype, I decided to establish the square mapping using an empty board and retain it while the board and camera remained in the same relative position.
+
+### Mapping 64 chess squares
+
+The `map_corners_to_uci_positions()` method uses the ordered 9×9 grid to associate each square with its four neighbouring corner coordinates. Each entry is stored under a chess-square identifier, such as `a1`, `e4` or `h8`, in a dictionary.
+
+This provided a connection between the physical board and the digital chess representation, as well as a means of locating each square's image region for subsequent processing.
+
+<p align="center">
+  <img src="assets/chess_square_mapping.png" width="560" alt="All 64 chess squares labelled a1 through h8 in red on the original camera image">
+</p>
+<p align="center"><em>Original output from the square-mapping algorithm, showing all 64 labelled squares.</em></p>
+
+### Testing under different lighting conditions
+
+The post-development NEA tests recorded successful detection of the 81 intersections under normal and bright lighting. These were tests of board-corner detection, rather than evidence that all subsequent chess-piece detection worked under those conditions.
+
+![Detected and numbered chessboard intersections under normal and bright lighting](assets/lighting_tests.png)
+
+*Examples from the post-development corner-detection tests.*
+
+## Chess-piece recognition and movement experiments
+
+Identifying physical moves proved more challenging than locating the board itself. I investigated three approaches during development:
+
+| Approach | Implementation and findings |
+| --- | --- |
+| YOLOv5 object detection | Fine-tuned a pretrained model using PyTorch and labelled chess-piece images from Roboflow. Dataset class-label incompatibilities required me to select a single dataset. Testing on my physical board produced unreliable detections. |
+| CSRT object tracking | Used manually selected bounding boxes and OpenCV's CSRT tracker. Tracking worked initially but was unreliable when pieces moved or became partially or fully occluded. |
+| Frame differencing | Compared earlier and later frames within mapped chess-square regions, avoiding the need to classify each piece directly. This was partially successful but sensitive to lighting changes and shadows. |
+
+The frame-differencing prototype is preserved in [`image_difff_track.py`](Image_processing_module/image_difff_track.py). It converts consecutive frames to greyscale, applies histogram equalisation and Gaussian blur, calculates their absolute difference and thresholds the result. It then examines the rectangular image region of each mapped square and returns the first detected changed square per call.
+
+![YOLOv5 missing most chess pieces and frame differencing returning an incorrect square](assets/piece_detection_experiments.png)
+
+*Examples of the unsuccessful and partially successful experiments. The YOLOv5 output shows only one visible detection; the frame-differencing test returned `e3` when the correct result was `e4`.*
+
+These results led me to consider a fixed overhead camera and more controlled lighting for future development. Reliable recognition of both the source and destination squares, including complete chess moves, remained unfinished.
+
+## Camera calibration and inverse kinematics
+
+### Camera calibration
+
+The purpose of [`camera_calibration.py`](Image_processing_module/camera_calibration.py) was to establish a relationship between image coordinates and the physical chessboard geometry.
+
+I generated planar 3D object points using the measured board dimensions, collected corresponding image points and explored:
+
+- Intrinsic parameter and lens distortion estimation using `cv2.calibrateCamera()`.
+- Optimal camera matrix calculation using `cv2.getOptimalNewCameraMatrix()` in the continuation repository.
+- Rotation and translation estimation using `cv2.solvePnP()`.
+- Conversion of a rotation vector into a rotation matrix with `cv2.Rodrigues()` and construction of an extrinsic matrix.
+- An experimental reprojection-error calculation using `cv2.projectPoints()`.
+
+During the NEA, increasing the number of calibration images from 10 to 50 reduced the reported error metric from 17.33 to 6.12. This remained above my target of 1, and the calculation was not independently validated as a measure of calibration accuracy. Reliable conversion of image points into physical coordinates was not completed.
+
+### Inverse kinematics
+
+I initially explored analytical inverse kinematics using Cartesian geometry, trigonometry and joint-angle constraints, drawing on research into existing chess-playing robots. The [original hardware module](https://github.com/Vertical-JEEV/MAGNUS-AUTONOMOUS-PRIME/blob/master/Hardware_module/comunicate_to_robotic_arm.py) preserves that approach.
+
+After submission, I investigated a numerical approach using PyBullet and an existing URDF description of the Braccio arm. The [continuation hardware module](Hardware_module/comunicate_to_robotic_arm.py) loads the robot model, identifies the gripper link, calls `calculateInverseKinematics()` for a target position and converts the returned angles from radians to degrees.
+
+This stage was an inverse-kinematics experiment rather than a validated physical positioning system. The calculated angles were printed for inspection; serial transmission was disabled in this version. Accurate pick-and-place movement, camera-to-robot coordinate alignment and trajectory planning remained to be completed.
+
+## Supporting software
+
+| Component | Implementation |
+| --- | --- |
+| [Chess engine](Chess_engine_module/chess_engine.py) | Integrated Stockfish via `python-chess`, with FEN-based game state, move generation and legality checks, end-of-game checks and a mapping from requested Elo to engine skill level. |
+| [Database](Database_module/database.py) | Implemented SQLite record-management classes for saved games and user parameters, including physical measurements and camera parameters. CRUD operations were tested during the NEA. |
+| [Interface](interface.py) | Developed a Kivy screen-based interface with calibration input validation, game setup, example saved-game selection and FEN-based digital board rendering. Some screens use placeholder data or are not connected to the backend. |
+
+These components were developed to support the intended chess-playing system, but they were not fully integrated with the physical robot and vision pipeline.
 
 ## Technologies
 
-| Technology | Role in the project |
+| Area | Technologies |
 | --- | --- |
-| Python | Main application and software logic |
-| Kivy | Desktop graphical user interface |
-| OpenCV | Image processing and chessboard detection |
-| NumPy | Image arrays and coordinate/matrix calculations |
-| PySerial | Serial communication between the computer and Arduino |
-| SQLite3 | Saving and retrieving game information |
-| Stockfish | Chess-engine integration |
-| Arduino Uno Rev3  | Control of the robotic arm |
-| Arduino Tinkerkit Braccio | Physical robotic arm |
-
-## System overview
-
-The project was designed as a collection of modules, each responsible for a different part of the system.
-
-At a high level, the intended workflow was:
-
-1. A webcam captures an image of the physical chessboard.
-2. Computer vision locates the chessboard and finds the 4 corners of the chessboard to then get a top-down view of the board by using those detected corners.
-3. Apply a corner detection algorithm to find the 81 corners and map it to chess-square identifiers such as `a1`, `b1`, and `h8`.
-4. Image differencing compares board frames and identifies a square whose image region has changed.
-5. The chess pieces positions are represented digitally using FEN.
-6. Stockfish calculates a move using the current FEN.
-7. The move can be translated into physical target positions for robotic-arm movement.
-8. The GUI and database provide game setup, calibration, and saved-game functionality.
-
-The source files show individual components and prototypes for this workflow. The full process was not completely integrated or verified as a working end-to-end system.
-
-## Computer vision
-
-Computer vision was one of the central areas of the project. The camera was attached to the robotic-arm which meant it viewed the board from an angle, so the software needed to locate the board and account for perspective distortion before analysing its squares.
-
-### Chessboard detection and perspective correction
-
-Implemented in `corner_detection.py`
-
-The process includes:
-
-1. **Image preprocessing**
-   - Convert the camera frame to grayscale.
-   - Apply Gaussian blur to reduce image noise.
-   - Apply thresholding to create a binary image for contour detection.
-
-2. **Locate the outer chessboard**
-   - Find contours in the thresholded image.
-   - Select the largest contour as the candidate chessboard.
-   - Approximate its contour to obtain the four outer board corners.
-
-3. **Perspective transformation**
-   - Use the four detected outer corners to calculate a perspective transformation matrix.
-   - Warp the angled board image into a roughly top-down, square representation.
-   - Keep an inverse transformation matrix so coordinates detected in the transformed image can be mapped back to the original camera image.
-
-This perspective correction was important because the physical board could be viewed from different camera angles. Working with a rectified board made it easier to identify the intersections and associate them with chess squares.
-
-### Detecting the 81 chessboard intersections
-
-After perspective correction, the software uses the **Shi–Tomasi corner-detection algorithm** (`cv2.goodFeaturesToTrack`) to find the 81 intersections of a standard 8×8 chessboard.
-
-The detected corners are refined with sub-pixel corner detection using `cv2.cornerSubPix`. The code then sorts the points into rows and columns to establish a consistent order.
-
-The 81 intersections form the boundaries of the 64 squares: each square is defined by four neighbouring intersection points.
-
-### Mapping squares to pixel coordinates
-
-The `map_corners_to_uci_positions()` method associates each square with a chess-coordinate identifier, such as `a1` or `e4`.
-
-For every square, the mapping stores four pixel-coordinate corners. These coordinates are transformed back into the original camera-image coordinate system using the inverse perspective transformation.
-
-This mapping is used by the image-differencing module to extract the image region corresponding to a particular square.
-
-
-## Chess-piece movement detection
-
-Implemented in `image_difff_track.py` through the `ChessboardChangeDetector` class.
-
-The movement-detection prototype compares two camera frames:
-
-1. Store an earlier frame and a newer frame.
-2. Convert both frames to grayscale.
-3. Apply histogram equalisation to improve contrast.
-4. Apply Gaussian blur to reduce noise.
-5. Calculate the absolute pixel difference between the frames.
-6. Threshold the difference image to highlight changed regions.
-7. Iterate through the chess-square coordinate mapping.
-8. Calculate a rectangular bounding region for each square from its four pixel corners.
-9. Examine the thresholded difference within each square's region.
-10. Return a chess-square identifier when a changed region is detected.
-
-The idea was to identify which chess squares changed after a player moved a piece. The detected square information could then contribute to updating the digital chess position.
-
-**This was an unfinished prototype.** Though the implementation returns the UCI positions of the 2 squares that have changed. It is not as robust as the chessboard detection pipeline due to lighting changes, shadows, and the appearance of chess pieces can all affect the difference image. More work would be needed to robustly identify chess piece movement.
-
-## Camera calibration
-
-Implemented in `camera_calibration.py` through the `CameraCalibration` class.
-
-The calibration module was designed to estimate camera parameters using chessboard observations.
-
-It includes:
-
-- Generation of corresponding 3D chessboard corner coordinates from the physical board dimensions.
-- Collection of detected image-corner coordinates from camera frames.
-- OpenCV camera calibration using `cv2.calibrateCamera`.
-- Calculation of an optimal camera matrix.
-- Estimation of rotation and translation using `cv2.solvePnP`.
-- Conversion of a rotation vector into a rotation matrix.
-- Construction of an extrinsic matrix.
-- Calculation of a reprojection error estimate.
-
-The calibration interface was intended to let the user enter physical chessboard dimensions and chess-piece heights. These measurements were relevant to translating board positions into physical positions for the robotic arm.
-
-## Chess engine and game state
-
-Implemented in `chess_engine.py` through the `ChessEngine` class.
-
-The chess engine uses:
-
-- **Stockfish** as the chess engine.
-- **python-chess** to represent chess positions, validate moves, and communicate with the engine.
-
-The class supports:
-
-- Initialising a game from a FEN position.
-- Converting a requested ELO value into a Stockfish skill level.
-- Requesting a best move from Stockfish.
-- Retrieving the current board position as FEN.
-- Checking whether a FEN position is valid.
-- Checking whether a move is legal before applying it to the internal board.
-- Checking for checkmate, stalemate, insufficient material, and threefold repetition.
-
-The engine is configured to search for a move with a short time limit. The skill-level conversion provides a simple way to vary the engine's playing strength through the game setup.
-
-FEN (Forsyth–Edwards Notation) is used to represent the chessboard position. The intention was to keep a digital representation of the game and update it as moves were made.
-
-The project also explored using UCI move notation to represent moves between chess squares. The physical chessboard, image-detection results, and digital chess state would need to remain synchronised for the full system to work reliably.
-
-## Graphical user interface
-
-Implemented in `interface.py` using **Kivy**.
-
-The interface code defines a screen-based application with a `ScreenManager` and several screens.
-
-### Main menu
-
-The main menu provides navigation to:
-
-- Starting a new game.
-- Loading an existing game.
-- Opening the calibration menu.
-
-### New-game menu
-
-The new-game screen includes:
-
-- A slider for selecting the engine's ELO setting.
-- A toggle for selecting White or Black.
-- Start and exit buttons.
-
-The selected settings are currently printed when starting the game. The interface provides the structure for game setup, but the full game-start integration is not complete in this file.
-
-### Load-game menu
-
-The load-game screen displays a table-like list of example saved games and allows a row to be selected.
-
-In the current source, the displayed game records are **placeholder data**, rather than being populated from the SQLite games database. The interface therefore demonstrates the intended load-game interaction, but does not fully implement database-backed game loading.
-
-### Calibration menu
-
-The calibration screen provides input fields for:
-
-- Chessboard dimensions.
-- Pawn height.
-- Rook height.
-- Knight height.
-- Bishop height.
-- Queen height.
-- King height.
-
-It checks that the dimensions follow a `width x height` format and that the measurements are positive numeric values. The current code prints the validated values and clears the input fields; saving these values into the database is not connected in this screen.
-
-### Digital chessboard
-
-The game screen draws an 8×8 chessboard using Kivy graphics and piece images. It reads a FEN-like board representation to determine which pieces to display.
-
-The interface code establishes the visual board and screen structure, but the full interactive chess gameplay and physical robotic-arm integration are not completed in this file.
-
-## Database
-
-Implemented in `database.py` using **SQLite**.
-
-The database module contains a general `Database` class and two specialised database classes.
-
-### Games database
-
-`GamesDatabase` is designed to store information such as:
-
-- Game name.
-- FEN position.
-- ELO setting.
-- User score.
-- Robot score.
-- Player colour.
-- Next move.
-
-It includes methods to insert, read, update, and delete records, along with a check to prevent empty or duplicate game names.
-
-### User-parameters database
-
-`UserParametersDatabase` is designed to store calibration and physical configuration values:
-
-- Chessboard dimensions.
-- Heights of individual chess pieces.
-- Camera intrinsic parameters.
-- Camera distortion parameters.
-- Camera extrinsic parameters.
-
-These values were intended to support calibration and the conversion between camera observations and physical robotic-arm positioning.
-
-The database classes include basic record-management functionality and example test routines. However, the GUI's saved-game and calibration screens are not fully connected to all of these database operations.
-
-## Robotic-arm control
-
-The physical system was based on an **Arduino Tinkerkit Braccio robotic arm**, controlled through an Arduino.
-
-### Python-side communication and inverse kinematics
-
-Implemented in `comunicate_to_robotic_arm.py` through the `ArduinoComunicator` class.
-
-The module uses:
-
-- `PySerial` for the planned serial communication with an Arduino.
-- `PyBullet` to load a Braccio URDF model and calculate inverse kinematics.
-- Python's `math` module to convert calculated joint angles from radians to degrees.
-
-The `move_arm()` method accepts a target position, calculates joint angles using PyBullet inverse kinematics, converts the angles to degrees, rounds them, and formats them as a comma-separated string.
-
-The serial communication code would send the formatted joint angles to the Arduino. The Python module demonstrates the inverse-kinematics calculation, but it should not be described as currently providing complete active Arduino control.
-
-### Arduino firmware
-
-`move_robotic_arm.ino` contains the Arduino-side code for the Braccio arm. It receives the joint-angle information and executes those angles in the braccio library.
-
-The Python and Arduino components represent the planned communication path between the chess software and the physical robot. The complete physical chess-playing workflow was not fully integrated or tested.
-
-## Limitations and unfinished development
-
-This project was developed under the time constraints of an A-level Computer Science assessment, followed by a period of continued development after submission.
-
-Some of the main limitations and unfinished areas include:
-
-- **Image differencing:** The prototype can detect changed square regions, but it does not reliably interpret a complete chess move in all situations.
-- **Chess-state synchronisation:** The physical board, camera-detected changes, and digital FEN position would need more robust synchronisation.
-- **Special chess moves:** Special cases such as castling, en passant, and pawn promotion were not fully implemented in the physical move-detection and robotic workflow.
-- **Robotic-arm integration:** Inverse kinematics was explored, but the full process of translating a chess move into reliable physical piece movement was unfinished.
-- **GUI integration:** Some interface screens use placeholder data or print values rather than completing the intended database or gameplay operations.
-- **Calibration workflow:** The calibration components exist, but the full process of applying calibration data to physical arm movements requires further development.
-
-These limitations reflect the state of the project in the available source files and the circumstances under which development paused.
-
-## Future development
-
-If I return to the project in the future, I would like to focus on:
-
-- Improving chess-piece and move recognition under different lighting conditions and camera angles.
-- Connecting detected moves reliably to the digital FEN chess state.
-- Completing the integration between Stockfish, the GUI, and the physical board.
-- Improving robotic-arm calibration and physical piece placement.
-- Completing the database-backed game saving and loading workflow.
-- Testing the complete system with suitable hardware.
+| Programming | Python, Arduino C++ |
+| Hardware | Arduino Uno Rev3, TinkerKit Braccio, USB webcam |
+| Computer vision | OpenCV, NumPy |
+| Experimental machine learning | scikit-learn, PyTorch, YOLOv5, Roboflow datasets |
+| Hardware communication | PySerial, Arduino Braccio and Servo libraries |
+| Robotics modelling | PyBullet, URDF |
+| Application software | python-chess, Stockfish, Kivy, SQLite3 |
+| Development | Git, GitHub |
+
+## Repository structure
+
+```text
+Chess-Playing-Robotic-Arm-Prototype/
+├── assets/                         # Original demonstration media
+├── Chess_engine_module/            # Stockfish integration
+├── Database_module/                # SQLite database classes
+├── Hardware_module/
+│   ├── braccio_description/        # Third-party Braccio URDF and meshes
+│   ├── move_robotic_arm/           # Arduino firmware
+│   └── comunicate_to_robotic_arm.py
+├── Image_processing_module/
+│   ├── camera_calibration.py
+│   ├── corner_detection.py
+│   └── image_difff_track.py
+├── interface.py
+├── testing.py
+└── requirements.txt
+```
+
+## Development history and project status
+
+| Period | Development |
+| --- | --- |
+| November 2023 | Serial communication and servo testing, early board detection, perspective correction and calibration experiments. |
+| December 2023 | Corner sorting, square mapping, analytical inverse kinematics, Stockfish integration and movement-detection experiments. |
+| February 2024 | Further camera matrix calculations, Braccio URDF exploration and PyBullet inverse-kinematics development. |
+| November–December 2026 | Portfolio documentation and preservation of original development and testing media. |
+
+The [original A-level submission, Magnus Autonomous Prime](https://github.com/Vertical-JEEV/MAGNUS-AUTONOMOUS-PRIME), is archived separately as a historical record. This continuation repository shares the earlier development history and contains the subsequent experiments.
+
+I demonstrated the robotic arm at my sixth-form open evening. The experience helped develop my interest in robotics and in using software and mathematics to interact with physical systems.
+
+I had access to the Braccio arm for only a limited period after my NEA submission. Once I returned it, I no longer had the hardware required to continue physical testing. Development of the complete system therefore paused. If I revisit the project, my priorities would be reliable move detection, camera-to-robot calibration and repeatable physical pick-and-place movement before attempting full gameplay integration.
+
+The code is preserved in its historical prototype state. Some dependencies and paths reflect the original Windows development environment, and the repository is not presented as a ready-to-run autonomous chess-playing application.
+
+## Acknowledgements
+
+The project uses existing open-source tools including OpenCV, Stockfish, python-chess and PyBullet. The Braccio model in `Hardware_module/braccio_description/` is a third-party model; its original attribution and licence are retained in that directory. Research into existing chess robots informed the early inverse-kinematics design, and the YOLOv5 experiments used existing labelled datasets rather than a model or dataset developed from scratch.
